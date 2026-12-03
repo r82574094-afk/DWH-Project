@@ -1,13 +1,13 @@
 # RetailBank DWH
 
 ## Sales & Transactions
-![Sales & Transaction](Images/sales%26Transaction.png)
+![Sales & Transactions](Images/Sales%20%26%20Transaction.png)
 
 ## Fraud
-![Fraud](Images/Fraud%20%282%29.png)
+![Fraud](Images/Fraud.png)
 
-## Customer
-![Customer](Images/customer.png)
+## Customers
+![Customers](Images/Customers.png)
 
 ## Merchants
 ![Merchants](Images/Merchants.png)
