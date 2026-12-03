@@ -1,0 +1,156 @@
+SELECT
+    TRY_CAST(customer_id AS INT) AS customer_id,
+    NULLIF(LTRIM(RTRIM(cc_num)), '') AS cc_num,
+    NULLIF(LTRIM(RTRIM(first_name)), '') AS first_name,
+    NULLIF(LTRIM(RTRIM(last_name)), '')  AS last_name,
+    UPPER(NULLIF(LTRIM(RTRIM(gender)), '')) AS gender,
+    NULLIF(LTRIM(RTRIM(street)), '') AS street,
+    NULLIF(LTRIM(RTRIM(city)), '') AS city,
+    UPPER(NULLIF(LTRIM(RTRIM(state)), '')) AS state,
+    RIGHT('00000' + CAST(CAST(TRY_CAST(NULLIF(LTRIM(RTRIM(zip)), '') AS DECIMAL(10,1)) AS INT) AS VARCHAR(5)), 5) AS zip,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(lat)), '') AS DECIMAL(9,6)) AS lat,
+    TRY_CAST(NULLIF(LTRIM(RTRIM([long])), '') AS DECIMAL(9,6))AS [long],
+    TRY_CAST(NULLIF(LTRIM(RTRIM(city_pop)), '') AS INT) AS city_pop,
+    ISNULL(NULLIF(LTRIM(RTRIM(job)), ''), 'Unknown') AS job,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(dob)), '') AS DATE)  AS dob,
+    ISNULL(NULLIF(LTRIM(RTRIM(loyalty_tier)), ''), 'Standard')  AS loyalty_tier,
+    LOWER(NULLIF(LTRIM(RTRIM(email_domain)), ''))     AS email_domain,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(signup_date)), '') AS DATE)  AS signup_date
+INTO SILVER.[Customers]
+FROM [BRONZE].[Customers];
+GO
+
+
+ALTER TABLE SILVER.Customers
+ADD current_age INT, age_valid BIT, is_date_suspect BIT;
+GO
+
+UPDATE SILVER.Customers
+SET current_age = DATEDIFF(YEAR, dob, GETDATE())
+    - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, dob, GETDATE()), dob) > GETDATE()
+           THEN 1 ELSE 0 END;
+
+UPDATE SILVER.Customers
+SET age_valid       = CASE WHEN current_age BETWEEN 18 AND 100 THEN 1 ELSE 0 END,
+    is_date_suspect = CASE WHEN signup_date < dob THEN 1 ELSE 0 END;
+GO
+
+ALTER TABLE SILVER.Customers ALTER COLUMN customer_id INT NOT NULL;
+GO
+ALTER TABLE SILVER.Customers ADD CONSTRAINT PK_Silver_Customers PRIMARY KEY (customer_id);
+GO
+
+-------check
+
+SELECT COUNT(*) AS silver_rows FROM SILVER.Customers;
+
+SELECT SUM(CASE WHEN age_valid = 0 THEN 1 ELSE 0 END)       AS age_invalid,
+       SUM(CASE WHEN is_date_suspect = 1 THEN 1 ELSE 0 END) AS date_suspect
+FROM SILVER.Customers;
+
+SELECT loyalty_tier, COUNT(*) AS cnt FROM SILVER.Customers GROUP BY loyalty_tier;
+
+SELECT LEN(zip) AS zip_len, COUNT(*) AS cnt FROM SILVER.Customers GROUP BY LEN(zip);
+
+
+
+
+-------- Marchents
+
+
+SELECT
+    TRY_CAST(NULLIF(LTRIM(RTRIM(merchant_id)), '') AS INT) AS merchant_id,
+    CASE WHEN LTRIM(RTRIM(merchant_name)) LIKE 'fraud[_]%'
+         THEN SUBSTRING(LTRIM(RTRIM(merchant_name)), 7, LEN(LTRIM(RTRIM(merchant_name))))
+         ELSE NULLIF(LTRIM(RTRIM(merchant_name)), '') END AS merchant_name,
+    NULLIF(LTRIM(RTRIM(dominant_category)), '')  AS dominant_category,
+    ISNULL(NULLIF(LTRIM(RTRIM(merchant_city)), ''), 'Unknown')AS merchant_city,
+    UPPER(NULLIF(LTRIM(RTRIM(merchant_state)), ''))    AS merchant_state,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(merchant_lat)), '')  AS DECIMAL(9,6))  AS merchant_lat,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(merchant_long)), '') AS DECIMAL(9,6)) AS merchant_long,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(merchant_since)), '') AS DATE)   AS merchant_since,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(is_active)), '') AS BIT)   AS is_active
+INTO SILVER.[Merchants]
+FROM [BRONZE].[Merchants];
+GO
+
+ALTER TABLE SILVER.Merchants ALTER COLUMN merchant_id INT NOT NULL;
+GO
+ALTER TABLE SILVER.Merchants ADD CONSTRAINT PK_Silver_Merchants PRIMARY KEY (merchant_id);
+GO
+
+------check
+
+SELECT COUNT(*) AS silver_rows FROM SILVER.Merchants;
+
+SELECT COUNT(*) AS still_has_prefix
+FROM SILVER.Merchants
+WHERE merchant_name LIKE 'fraud[_]%';
+
+SELECT is_active, COUNT(*) AS cnt FROM SILVER.Merchants GROUP BY is_active;
+
+SELECT COUNT(*) AS city_unknown FROM SILVER.Merchants WHERE merchant_city = 'Unknown';
+
+
+
+
+
+
+----------Transactions
+
+
+SELECT
+    TRY_CAST(NULLIF(LTRIM(RTRIM(transaction_id)), '') AS BIGINT)  AS transaction_id,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(trans_date_trans_time)), '') AS DATETIME2(0)) AS trans_date_trans_time,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(customer_id)), '') AS INT) AS customer_id,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(merchant_id)), '') AS INT)  AS merchant_id,
+    NULLIF(LTRIM(RTRIM(category)), '')   AS category,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(amt)), '') AS DECIMAL(12,2))   AS amt,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(tax_amt)), '') AS DECIMAL(12,2))   AS tax_amt,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(discount_amt)), '') AS DECIMAL(12,2)) AS discount_amt,
+    UPPER(NULLIF(LTRIM(RTRIM(currency)), ''))  AS currency,
+    NULLIF(LTRIM(RTRIM(payment_method)), '')   AS payment_method,
+    NULLIF(LTRIM(RTRIM(channel)), '')     AS channel,
+    NULLIF(LTRIM(RTRIM(entry_mode)), '') AS entry_mode,
+    NULLIF(LTRIM(RTRIM(device_type)), '')    AS device_type,
+    NULLIF(LTRIM(RTRIM(transaction_status)), '')   AS transaction_status,
+    NULLIF(LTRIM(RTRIM(trans_num)), '')    AS trans_num,
+    NULLIF(LTRIM(RTRIM(session_id)), '')   AS session_id,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(unix_time)), '') AS BIGINT) AS unix_time,
+    TRY_CAST(NULLIF(LTRIM(RTRIM(is_fraud)), '') AS BIT)   AS is_fraud
+INTO SILVER.Transactions
+FROM BRONZE.Transactions;
+GO
+
+ALTER TABLE SILVER.Transactions ALTER COLUMN transaction_id BIGINT NOT NULL;
+GO
+ALTER TABLE SILVER.Transactions ADD CONSTRAINT PK_Silver_Transactions PRIMARY KEY (transaction_id);
+GO
+
+
+
+-----------check
+
+
+SELECT (SELECT COUNT(*) FROM BRONZE.Transactions) AS bronze_rows,
+       (SELECT COUNT(*) FROM SILVER.Transactions) AS silver_rows;
+
+
+SELECT
+  (SELECT SUM(TRY_CAST(amt AS DECIMAL(12,2))) FROM BRONZE.Transactions) AS bronze_amt,
+  (SELECT SUM(amt) FROM SILVER.Transactions)                            AS silver_amt;
+
+
+SELECT is_fraud, COUNT(*) AS cnt FROM SILVER.Transactions GROUP BY is_fraud;
+SELECT transaction_status, COUNT(*) AS cnt FROM SILVER.Transactions GROUP BY transaction_status;
+
+
+SELECT MIN(trans_date_trans_time) AS first_txn, MAX(trans_date_trans_time) AS last_txn,
+       SUM(CASE WHEN session_id IS NULL THEN 1 ELSE 0 END) AS session_null
+FROM SILVER.Transactions;
+
+
+SELECT name, type_desc FROM sys.key_constraints
+WHERE parent_object_id = OBJECT_ID('SILVER.Transactions') AND type = 'PK';
+
+

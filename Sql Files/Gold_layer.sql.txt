@@ -1,0 +1,160 @@
+--DimDate
+
+CREATE TABLE Gold.DimDate(
+   datekey INT NOT NULL PRIMARY KEY,
+   full_date DATE NOT NULL,
+   [year] INT NOT NULL,
+   [quarter] INT NOT NULL,
+   [month] INT NOT NULL,
+   month_name VARCHAR(20) NOT NULL,
+   [day] INT NOT NULL,
+   day_name VARCHAR(20) NOT NULL,
+   is_weekend BIT NOT NULL
+
+);
+GO
+DECLARE @start_date DATE , @end_date DATE , @current_date DATE
+
+select 
+
+@start_date= min(trans_date_trans_time),
+@end_date=max(trans_date_trans_time)
+from Silver.Transactions
+SET @current_date=@start_date
+
+SELECT  @start_date ,@end_date,@current_date
+
+
+WHILE @current_date<=@end_date
+BEGIN 
+    INSERT INTO Gold.DimDate( 
+    datekey ,
+   full_date ,
+   [year] ,
+   [quarter] ,
+   [month] ,
+   month_name ,
+   [day],
+   day_name,
+   is_weekend 
+   )
+    VALUES(
+   cast(FORMAT(@current_date,'yyyMMdd')AS INT),
+   @current_date,
+   YEAR(@current_date),
+   DATEPART(QUARTER,@current_date),
+   MONTH(@current_date),
+   DATENAME(MONTH,@current_date),
+   DAY(@current_date),
+   DATENAME(WEEKDAY,@current_date),
+   CASE 
+      WHEN DATEPART(WEEKDAY,@current_date)IN(1,7)THEN 1
+      ELSE 0
+
+      END
+      );
+
+        SET @current_date=DATEADD(DAY,1,@current_date)
+      END
+SELECT*FROM Gold.DimDate
+
+
+--DIMCustomer
+
+SELECT *
+INTO Gold.DimCustomer
+FROM [Silver].[Customers];
+
+ALTER TABLE Gold.DimCustomer ALTER COLUMN Customer_id INT NOT NULL;
+ALTER TABLE Gold.DimCustomer ADD CONSTRAINT PK_DIMCustomer PRIMARY KEY (customer_id);
+ALTER TABLE Gold.DimCustomer DROP COLUMN cc_num;
+
+---DimTransactionType
+SELECT
+    CAST(ROW_NUMBER() OVER (ORDER BY payment_method, channel, entry_mode, device_type, transaction_status) AS INT)
+        AS transaction_type_key,
+    payment_method, channel, entry_mode, device_type, transaction_status
+INTO Gold.DimTransactionType
+FROM (
+    SELECT DISTINCT payment_method, channel, entry_mode, device_type, transaction_status
+    FROM Silver.Transactions
+) x;
+
+ALTER TABLE Gold.DimTransactionType ALTER COLUMN transaction_type_key INT NOT NULL;
+ALTER TABLE Gold.DimTransactionType ADD CONSTRAINT PK_DimTransactionType PRIMARY KEY (transaction_type_key);
+
+
+
+--FactTransactions
+SELECT
+    t.transaction_id,
+    CAST(CONVERT(CHAR(8), t.trans_date_trans_time, 112) AS INT) AS datekey,
+    t.customer_id,
+    t.merchant_id,
+    tt.transaction_type_key,
+    t.trans_date_trans_time AS transaction_datetime,
+    t.amt, t.tax_amt, t.discount_amt, t.is_fraud
+INTO Gold.FactTransactions
+FROM Silver.Transactions t
+JOIN Gold.DimTransactionType tt
+  ON  t.payment_method     = tt.payment_method
+  AND t.channel            = tt.channel
+  AND t.entry_mode         = tt.entry_mode
+  AND t.device_type        = tt.device_type
+  AND t.transaction_status = tt.transaction_status;
+GO
+
+ALTER TABLE Gold.FactTransactions ALTER COLUMN transaction_id       BIGINT NOT NULL;
+ALTER TABLE Gold.FactTransactions ALTER COLUMN datekey              INT NOT NULL;
+ALTER TABLE Gold.FactTransactions ALTER COLUMN customer_id          INT NOT NULL;
+ALTER TABLE Gold.FactTransactions ALTER COLUMN merchant_id          INT NOT NULL;
+ALTER TABLE Gold.FactTransactions ALTER COLUMN transaction_type_key INT NOT NULL;
+GO
+ALTER TABLE Gold.FactTransactions ADD CONSTRAINT PK_FactTransactions PRIMARY KEY (transaction_id);
+GO
+
+
+
+---Foreign Keys
+
+ALTER TABLE Gold.FactTransactions ADD CONSTRAINT FK_Fact_DimDate
+    FOREIGN KEY (datekey) REFERENCES Gold.DimDate (datekey);
+ALTER TABLE Gold.FactTransactions ADD CONSTRAINT FK_Fact_DimCustomer
+    FOREIGN KEY (customer_id) REFERENCES Gold.DimCustomer (customer_id);
+ALTER TABLE Gold.FactTransactions ADD CONSTRAINT FK_Fact_DimMerchants
+    FOREIGN KEY (merchant_id) REFERENCES Gold.DimMerchants (merchant_id);
+ALTER TABLE Gold.FactTransactions ADD CONSTRAINT FK_Fact_DimTransactionType
+    FOREIGN KEY (transaction_type_key) REFERENCES Gold.DimTransactionType (transaction_type_key);
+GO
+
+
+
+--DimMerchants
+SELECT*
+INTO Gold.DimMerchants
+FROM [Silver].[Merchants]
+
+ALTER TABLE Gold.DimMerchants ALTER COLUMN Merchant_id INT NOT NULL;
+ALTER TABLE Gold.DimMerchants ADD CONSTRAINT PK_DIMMerchants PRIMARY KEY (Merchant_id);
+
+--Indexes
+
+CREATE INDEX IX_Fact_datekey              ON Gold.FactTransactions (datekey);
+CREATE INDEX IX_Fact_customer_id          ON Gold.FactTransactions (customer_id);
+CREATE INDEX IX_Fact_merchant_id          ON Gold.FactTransactions (merchant_id);
+CREATE INDEX IX_Fact_transaction_type_key ON Gold.FactTransactions (transaction_type_key);
+GO
+
+
+
+---check
+SELECT (SELECT COUNT(*) FROM Silver.Transactions)   AS silver_rows,
+       (SELECT COUNT(*) FROM Gold.FactTransactions) AS fact_rows;
+
+SELECT (SELECT SUM(amt) FROM Silver.Transactions)   AS silver_amt,
+       (SELECT SUM(amt) FROM Gold.FactTransactions) AS fact_amt;
+
+SELECT COUNT(*) AS days FROM Gold.DimDate;
+SELECT COUNT(*) AS combos FROM Gold.DimTransactionType;
+
+
